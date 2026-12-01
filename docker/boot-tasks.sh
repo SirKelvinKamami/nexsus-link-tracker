@@ -79,8 +79,35 @@ fi
 # Warn if any account still holds a known-default password. Deployments
 # seeded before AdminSeeder was fixed still have admin@admin.com / 12345678:
 # the seeder skips accounts that already exist, so a weak hash survives every
-# later deploy and no amount of redeploying clears it. Advisory only.
-php artisan nexsus:rotate-admin-password --audit >/dev/null 2>&1 || true
+# later deploy and no amount of redeploying clears it.
+#
+# The audit's output used to go to /dev/null, so it ran on every boot and threw
+# the answer away — the one signal that would have told an operator the account
+# was still weak never reached the deploy log. Banner-wrapped here to match the
+# migration and seeder failures above.
+#
+# Branching on the exit code (rather than `... || true`) is deliberate on two
+# counts. The command exits non-zero BY DESIGN when it finds a weak account,
+# and this script runs under `set -e`, so a bare call would abort the remaining
+# boot tasks. And its codes mean different things: 0 clean, 1 weak account
+# found, anything else the audit itself failed (e.g. the database dropped
+# mid-scan) — which must NOT be reported as a weak password, or a transient
+# blip raises a false alarm and the banner stops being trusted.
+audit_rc=0
+php artisan nexsus:rotate-admin-password --audit || audit_rc=$?
+if [ "$audit_rc" -eq 0 ]; then
+    echo "Admin password audit clean."
+elif [ "$audit_rc" -eq 1 ]; then
+    echo "############################################################"
+    echo "## WEAK ADMIN PASSWORD IN USE - rotate it now:"
+    echo "##   php artisan nexsus:rotate-admin-password --all-weak"
+    echo "## The audit output above names the affected accounts."
+    echo "############################################################"
+else
+    echo "WARNING: admin password audit did not complete (exit $audit_rc) -"
+    echo "         password state UNKNOWN, not confirmed safe. Re-run manually:"
+    echo "         php artisan nexsus:rotate-admin-password --audit"
+fi
 
 # Warm the view cache (Blade -> PHP compilation): the first request after a
 # cold start otherwise compiles dozens of blades serially. Then make sure the

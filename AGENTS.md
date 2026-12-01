@@ -411,6 +411,11 @@ const daily = await trackerService.getDailyClicks();
 **Phase 5 Status:** Complete (Production hardening, API token management)
 **Next:** Ongoing — monitor, optimize, expand
 
-**Open operator actions (2026-09-19):**
-1. Add the `RENDER_DEPLOY_HOOK_URL` repository secret before merging the deploy gate — without it the `deploy` job fails instead of shipping, and confirm Render's **Auto-Deploy** toggle reads **No**.
-2. Rotate the seeded admin password *at* deploy, not after: login is currently broken in production, which is the only thing making `admin@admin.com` / `12345678` unreachable. Restoring login makes it usable. Run `php artisan nexsus:rotate-admin-password --all-weak` in the Render shell.
+**Open operator actions:**
+1. ~~Add the `RENDER_DEPLOY_HOOK_URL` repository secret.~~ **Resolved 2026-09-21.** This service exposes no deploy-hook URL, so `62e3dd9` switched the gate to Render's API using `RENDER_API_KEY` + `RENDER_SERVICE_ID`. Verified 2026-12-01: the `Deploy to Render` job succeeded on the last three pushes to `main`, and that step hard-fails when either secret is missing — so both are set and Render is accepting deploys.
+2. **Still open — rotate the seeded admin password.** Deployments seeded before `AdminSeeder` was fixed still hold `admin@admin.com` / `12345678`; the seeder skips emails that already exist, so no redeploy clears it. Run in the Render shell:
+   ```bash
+   php artisan nexsus:rotate-admin-password --audit      # report only
+   php artisan nexsus:rotate-admin-password --all-weak   # rotate
+   ```
+   The boot-time audit in `docker/boot-tasks.sh` also reports this on every deploy. Note it was silenced to `/dev/null` between `b106040` and the fix that restored it, so deploy logs in that window said nothing either way — treat the password as unverified until an audit actually prints a result.
